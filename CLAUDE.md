@@ -1,0 +1,2 @@
+# rdp-jiggler
+Windows tray jiggler (PowerShell/VBS) for the owner's RDP sessions. Read `docs/context.md` first (goal and focus constraints) and `STRUCTURE.md`. No new features until the owner answers the question of background operation; a `Plan:` is required before any build. No lint/format/dead-code tooling applies (PowerShell/VBS); the fast gate is `powershell -NoProfile -File scripts/owner/owner-run.test.ps1` plus a parse check of `src/*.ps1`. Docket: see AGENTS.md.

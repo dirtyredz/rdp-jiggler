@@ -1,0 +1,124 @@
+<#
+.SYNOPSIS
+  Keeps a remote desktop session from idling out or locking while its window is in front.
+
+.DESCRIPTION
+  Runs on the HOME PC. Every 30-90 s (random) it checks:
+    1. Is the foreground window a remote-desktop client (RDP, Windows App, Citrix, Horizon)?
+    2. Have you been idle locally for at least -IdleSeconds?
+  If both, it nudges the mouse 1 px and back. The remote client forwards that as normal input,
+  so the remote PC sees activity. It never moves the mouse while you are actively using it, and does
+  nothing when another window is in front or the PC is locked.
+
+.PARAMETER IdleSeconds
+  Only nudge after this many seconds without real input. Default 60.
+
+.PARAMETER MinInterval
+  Minimum seconds between checks. Default 30.
+
+.PARAMETER MaxInterval
+  Maximum seconds between checks. Default 90. Choose a value below the session idle timeout.
+
+.PARAMETER Processes
+  Remote client process names to treat as "remote desktop in view".
+  Default: mstsc (Remote Desktop), msrdc (Windows App / AVD), CDViewer + wfica32 (Citrix), vmware-view (Horizon).
+
+.PARAMETER DryRun
+  Log what it would do without moving the mouse.
+
+.EXAMPLE
+  powershell -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File ~\.local-state\tools\rdp-jiggler\rdp-jiggler.ps1
+
+.NOTES
+  Stop it: Stop-Process -Id (Get-Content ~\.local-state\tools\rdp-jiggler\rdp-jiggler.pid)
+  Logs: ~\.local-state\tools\rdp-jiggler\logs\
+  Exit codes: 0 = stopped normally, 1 = error.
+#>
+param(
+  [int]$IdleSeconds = 60,
+  [int]$MinInterval = 30,
+  [int]$MaxInterval = 90,
+  [string[]]$Processes = @('mstsc', 'msrdc', 'CDViewer', 'wfica32', 'vmware-view'),
+  [switch]$DryRun
+)
+
+$ErrorActionPreference = 'Stop'
+$root = $PSScriptRoot
+$pidFile = Join-Path $root 'rdp-jiggler.pid'
+# Already running: exit silently before creating a log or rotating (a watchdog launches this every few minutes).
+if (Test-Path $pidFile) {
+  $old = Get-Process -Id ([int](Get-Content $pidFile)) -ErrorAction SilentlyContinue
+  if ($old -and $old.ProcessName -like 'powershell*') { exit 0 }
+}
+
+$logDir = Join-Path $root 'logs'
+New-Item -ItemType Directory -Force $logDir | Out-Null
+$log = Join-Path $logDir ("rdp-jiggler-{0}.log" -f (Get-Date -Format 'yyyyMMdd-HHmmss'))
+function Write-Log($msg) { "{0}  {1}" -f (Get-Date -Format 'HH:mm:ss'), $msg | Add-Content -Path $log }
+
+# Keep only the 20 newest logs.
+Get-ChildItem $logDir -Filter 'rdp-jiggler-*.log' | Sort-Object LastWriteTime -Descending |
+  Select-Object -Skip 20 | Remove-Item -Force -ErrorAction SilentlyContinue
+
+Add-Type @'
+using System;
+using System.Runtime.InteropServices;
+public static class Jig {
+  [StructLayout(LayoutKind.Sequential)] struct LASTINPUTINFO { public uint cbSize; public uint dwTime; }
+  [StructLayout(LayoutKind.Sequential)] struct MOUSEINPUT { public int dx, dy; public uint mouseData, dwFlags, time; public IntPtr extra; }
+  [StructLayout(LayoutKind.Sequential)] struct INPUT { public uint type; public MOUSEINPUT mi; } // must be 40 bytes on x64
+  [DllImport("user32.dll")] static extern bool GetLastInputInfo(ref LASTINPUTINFO i);
+  [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
+  [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
+  [DllImport("user32.dll", SetLastError=true)] static extern uint SendInput(uint n, INPUT[] inputs, int size);
+  public static uint IdleMs() {
+    var i = new LASTINPUTINFO(); i.cbSize = (uint)Marshal.SizeOf(i);
+    GetLastInputInfo(ref i); return (uint)Environment.TickCount - i.dwTime;
+  }
+  static uint Move(int dx, int dy) {
+    var inp = new INPUT[1]; inp[0].type = 0; inp[0].mi.dx = dx; inp[0].mi.dy = dy; inp[0].mi.dwFlags = 0x0001; // MOUSEEVENTF_MOVE
+    return SendInput(1, inp, Marshal.SizeOf(typeof(INPUT)));
+  }
+  [StructLayout(LayoutKind.Sequential)] struct KEYBDINPUT { public ushort vk, scan; public uint dwFlags, time; public IntPtr extra; public long pad; }
+  [StructLayout(LayoutKind.Sequential)] struct KINPUT { public uint type; public KEYBDINPUT ki; }
+  [DllImport("user32.dll", EntryPoint="SendInput")] static extern uint SendKey(uint n, KINPUT[] inputs, int size);
+  static uint Key(uint flags) {
+    var k = new KINPUT[1]; k[0].type = 1; k[0].ki.vk = 0x7E; k[0].ki.scan = 0x66; k[0].ki.dwFlags = flags; // VK_F15
+    return SendKey(1, k, Marshal.SizeOf(typeof(KINPUT)));
+  }
+  public static int Sizes() { return Marshal.SizeOf(typeof(INPUT)) * 100 + Marshal.SizeOf(typeof(KINPUT)); }
+  static int dir = 1;
+  // One-way move per nudge (alternating) so the remote client can't merge it into "no movement",
+  // plus an F15 tap (no physical key, no app binds it) which every remote client forwards as activity.
+  // Returns "mouse/keydown/keyup" sent counts (1/1/1 = OK, 0 = Windows rejected it).
+  public static string Nudge() {
+    uint m = Move(dir * 2, 0); dir = -dir;
+    uint d = Key(0); System.Threading.Thread.Sleep(30); uint u = Key(2); // KEYEVENTF_KEYUP
+    return m + "/" + d + "/" + u;
+  }
+}
+'@
+
+$PID | Set-Content $pidFile
+Write-Log "START pid=$PID idle=${IdleSeconds}s interval=${MinInterval}-${MaxInterval}s dryRun=$DryRun clients=$($Processes -join ',')"
+$nudges = 0
+try {
+  while ($true) {
+    Start-Sleep -Seconds (Get-Random -Minimum $MinInterval -Maximum ($MaxInterval + 1))
+    $h = [Jig]::GetForegroundWindow()
+    if ($h -eq [IntPtr]::Zero) { continue }   # locked / no foreground window
+    $fgPid = 0; [void][Jig]::GetWindowThreadProcessId($h, [ref]$fgPid)
+    $name = (Get-Process -Id $fgPid -ErrorAction SilentlyContinue).ProcessName
+    if ($Processes -notcontains $name) { continue }
+    if ([Jig]::IdleMs() -lt ($IdleSeconds * 1000)) { continue }   # you're using it; leave it alone
+    if ($DryRun) { Write-Log "would nudge ($name in front)"; continue }
+    $sent = [Jig]::Nudge(); $nudges++
+    Write-Log "nudged ($name in front) sent=$sent total=$nudges"
+  }
+} catch {
+  Write-Log "FAILED: $($_.Exception.Message)"
+  Write-Log "FAILED exit=1 log=$log"
+  exit 1
+} finally {
+  Remove-Item (Join-Path $root 'rdp-jiggler.pid') -ErrorAction SilentlyContinue
+}
