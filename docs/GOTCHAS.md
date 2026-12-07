@@ -1,3 +1,3 @@
 # Gotchas
-- Windows sends simulated input only to the foreground window, so the jiggler does nothing while another app is in front.
+- Windows sends simulated input only to the foreground window. The jiggler only acts once the owner has been idle (60 s): it then brings the RDP client forward (re-checking idle first) and nudges. While the owner is active it does nothing, so the remote session may still time out.
 - Tray and menu visuals were never verified by an agent (no screen access).
