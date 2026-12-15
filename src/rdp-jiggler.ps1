@@ -11,6 +11,8 @@
   nothing when the PC is locked. When another window is in front and you have been idle for
   -IdleSeconds, it first brings the remote client window to the front (restoring it only if
   minimized; never moving or resizing it), then nudges. Use -NoActivate to disable that.
+  It acts only during the active window (local time, default 07:00 to 18:00); outside it the loop keeps
+  running but does nothing, and resumes by itself when the window opens.
 
 .PARAMETER IdleSeconds
   Only nudge after this many seconds without real input. Default 60.
@@ -31,6 +33,15 @@
 .PARAMETER NoActivate
   Do not bring the remote client window forward when you are idle and another window is in front.
 
+.PARAMETER StartHour
+  Local hour (0-23) the jiggler starts acting. Default 7 (07:00).
+
+.PARAMETER EndHour
+  Local hour (0-24) the jiggler stops acting; active while StartHour <= time < EndHour. Default 18 (18:00).
+
+.PARAMETER CheckTime
+  Test hook: print True/False for whether this time is inside the active window, then exit without running.
+
 .EXAMPLE
   powershell -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File ~\.local-state\tools\rdp-jiggler\rdp-jiggler.ps1
 
@@ -45,8 +56,16 @@ param(
   [int]$MaxInterval = 90,
   [string[]]$Processes = @('mstsc', 'msrdc', 'CDViewer', 'wfica32', 'vmware-view'),
   [switch]$DryRun,
-  [switch]$NoActivate
+  [switch]$NoActivate,
+  [int]$StartHour = 7,
+  [int]$EndHour = 18,
+  [Nullable[datetime]]$CheckTime
 )
+
+function Test-ActiveHours([datetime]$Now, [int]$Start = 7, [int]$End = 18) {
+  $Now.Hour -ge $Start -and $Now.Hour -lt $End
+}
+if ($null -ne $CheckTime) { Test-ActiveHours ([datetime]$CheckTime) $StartHour $EndHour; exit 0 }
 
 $ErrorActionPreference = 'Stop'
 $root = $PSScriptRoot
@@ -147,9 +166,16 @@ public static class Jig {
 $PID | Set-Content $pidFile
 Write-Log "START pid=$PID idle=${IdleSeconds}s interval=${MinInterval}-${MaxInterval}s dryRun=$DryRun activate=$(-not $NoActivate) clients=$($Processes -join ',')"
 $nudges = 0
+$wasActive = $null
 try {
   while ($true) {
     Start-Sleep -Seconds (Get-Random -Minimum $MinInterval -Maximum ($MaxInterval + 1))
+    $active = Test-ActiveHours (Get-Date) $StartHour $EndHour
+    if ($active -ne $wasActive) {
+      Write-Log $(if ($active) { "entering active hours (${StartHour}:00-${EndHour}:00)" } else { "outside active hours (${StartHour}:00-${EndHour}:00): paused" })
+      $wasActive = $active
+    }
+    if (-not $active) { continue }
     $h = [Jig]::GetForegroundWindow()
     if ($h -eq [IntPtr]::Zero) { continue }   # locked / no foreground window
     $fgPid = 0; [void][Jig]::GetWindowThreadProcessId($h, [ref]$fgPid)

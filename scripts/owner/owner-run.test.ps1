@@ -43,5 +43,12 @@ Invoke-Case 'example -DryRun' 'example-owner-step.ps1' @('-DryRun') 0 'OK'
 Invoke-Case 'example executes git --version' 'example-owner-step.ps1' @() 0 'OK'
 Invoke-Case 'example reports a missing tool as exit 1' 'example-owner-step.ps1' @('-Tool', 'no-such-tool-xyz') 1 'FAILED'
 
+$jig = Join-Path $PSScriptRoot '..\..\src\rdp-jiggler.ps1'
+foreach ($c in @(@('06:59', 'False'), @('07:00', 'True'), @('12:00', 'True'), @('17:59', 'True'), @('18:00', 'False'), @('00:00', 'False'))) {
+  $got = (& $shell -NoProfile -ExecutionPolicy Bypass -File $jig -CheckTime "2026-12-14 $($c[0])" 2>&1 | Out-String).Trim()
+  if ($got -eq $c[1]) { Write-Host "PASS: active hours $($c[0]) -> $got" -ForegroundColor Green }
+  else { $failures++; Write-Host "FAIL: active hours $($c[0]) -> '$got', expected $($c[1])" -ForegroundColor Red }
+}
+
 Write-Host "`nFailures: $failures"
 exit $failures
