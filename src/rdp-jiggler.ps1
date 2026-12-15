@@ -11,7 +11,7 @@
   nothing when the PC is locked. When another window is in front and you have been idle for
   -IdleSeconds, it first brings the remote client window to the front (restoring it only if
   minimized; never moving or resizing it), then nudges. Use -NoActivate to disable that.
-  It acts only during the active window (local time, default 07:00 to 18:00); outside it the loop keeps
+  It acts only during the active window (local time, Mon-Fri, default 07:00 to 18:00); outside it the loop keeps
   running but does nothing, and resumes by itself when the window opens.
 
 .PARAMETER IdleSeconds
@@ -63,7 +63,7 @@ param(
 )
 
 function Test-ActiveHours([datetime]$Now, [int]$Start = 7, [int]$End = 18) {
-  $Now.Hour -ge $Start -and $Now.Hour -lt $End
+  $Now.DayOfWeek -notin 'Saturday','Sunday' -and $Now.Hour -ge $Start -and $Now.Hour -lt $End
 }
 if ($null -ne $CheckTime) { Test-ActiveHours ([datetime]$CheckTime) $StartHour $EndHour; exit 0 }
 
@@ -172,7 +172,7 @@ try {
     Start-Sleep -Seconds (Get-Random -Minimum $MinInterval -Maximum ($MaxInterval + 1))
     $active = Test-ActiveHours (Get-Date) $StartHour $EndHour
     if ($active -ne $wasActive) {
-      Write-Log $(if ($active) { "entering active hours (${StartHour}:00-${EndHour}:00)" } else { "outside active hours (${StartHour}:00-${EndHour}:00): paused" })
+      Write-Log $(if ($active) { "entering active hours (Mon-Fri ${StartHour}:00-${EndHour}:00)" } else { "outside active hours (Mon-Fri ${StartHour}:00-${EndHour}:00, off weekends): paused" })
       $wasActive = $active
     }
     if (-not $active) { continue }

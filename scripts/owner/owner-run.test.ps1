@@ -50,5 +50,11 @@ foreach ($c in @(@('06:59', 'False'), @('07:00', 'True'), @('12:00', 'True'), @(
   else { $failures++; Write-Host "FAIL: active hours $($c[0]) -> '$got', expected $($c[1])" -ForegroundColor Red }
 }
 
+foreach ($c in @(@('2026-12-12 12:00', 'False'), @('2026-12-13 08:00', 'False'), @('2026-12-14 07:00', 'True'), @('2026-12-18 17:59', 'True'), @('2026-12-18 18:00', 'False'))) {
+  $got = (& $shell -NoProfile -ExecutionPolicy Bypass -File $jig -CheckTime $c[0] 2>&1 | Out-String).Trim()
+  if ($got -eq $c[1]) { Write-Host "PASS: schedule $($c[0]) -> $got" -ForegroundColor Green }
+  else { $failures++; Write-Host "FAIL: schedule $($c[0]) -> '$got', expected $($c[1])" -ForegroundColor Red }
+}
+
 Write-Host "`nFailures: $failures"
 exit $failures
