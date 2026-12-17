@@ -12,6 +12,6 @@ Run the existing jiggler inside maintainer's interactive session on build-host (
 
 ## Validation (post-apply; outcome measurable only on the installed build-host session)
 - Deployment: schedule `rdp-jiggler-build-host-watchdog-b` lastRun result 0, jiggler pid in session 2 at BelowNormal, log START shows the lease path. **Observed 2026-12-17 13:05 CT: PASS.**
-- Nudge reaches Windows App: log `nudged (msrdc in front) sent=1/1/1`. **Observed 13:06:37 CT: PASS.** Baseline: no jiggler process or log existed on build-host before deploy.
+- Local input send with Windows App in front (accepted by Windows; remote session effect is the pending check below): log `nudged (msrdc in front) sent=1/1/1`. **Observed 13:06:37 CT: PASS.** Baseline: no jiggler process or log existed on build-host before deploy.
 - Lease coexistence: lease predicate unit-tested (`scripts/build-host/lease.test.ps1`, 4/4) and `-CheckLease` on build-host's real path returns False with no lease. Reason for no live fake lease: it would write into build-host-mcp's live path. desk-control only counts real/other-software mouse click, wheel, or 3 moves in 250 ms as takeover; one 2 px move plus F15 is below that. **Pending: first real lease with the jiggler running (check the log shows "desk lease active: paused").**
 - remote session idle signal itself: not directly measurable from here. **Pending: owner reports whether the remote session still idles out; ticket stays open for that outcome.**
