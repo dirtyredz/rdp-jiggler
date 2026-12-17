@@ -20,7 +20,7 @@ Initialize-OwnerRun 'build-host-deploy'
 Write-Log ("build-host jiggler deploy ({0}). Repo: $script:RepoRoot" -f $(if ($DryRun) { 'dry run' } else { 'execute' }))
 
 $remoteDir = 'G:\rdp-jiggler-ci'
-$files = @('src\rdp-jiggler.ps1', 'src\start-build-host.vbs') | ForEach-Object { Join-Path $script:RepoRoot $_ }
+$files = @('src\rdp-jiggler.ps1', 'src\start-build-host.vbs', 'src\start-build-host.ps1') | ForEach-Object { Join-Path $script:RepoRoot $_ }
 foreach ($f in $files) { if (-not (Test-Path -LiteralPath $f)) { Complete-OwnerRun 1 "missing $f" } }
 $scp = Find-Tool 'scp'; $ssh = Find-Tool 'ssh'
 if (-not $scp -or -not $ssh) { Complete-OwnerRun 1 'scp/ssh not found on PATH.' }
@@ -29,7 +29,7 @@ $helper = Join-Path $script:RepoRoot '.tmp\build-host-deploy-remote.ps1'
 $helperText = @'
 $ErrorActionPreference = 'Stop'
 $dir = 'G:\rdp-jiggler-ci'
-foreach ($n in 'rdp-jiggler.ps1', 'start-build-host.vbs') { if (-not (Test-Path (Join-Path $dir $n))) { throw "missing $n" } }
+foreach ($n in 'rdp-jiggler.ps1', 'start-build-host.vbs', 'start-build-host.ps1') { if (-not (Test-Path (Join-Path $dir $n))) { throw "missing $n" } }
 $cmd = 'wscript.exe "G:\rdp-jiggler-ci\start-build-host.vbs"'
 New-ItemProperty -Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run' -Name 'RdpJigglerBuildHost' -Value $cmd -PropertyType String -Force | Out-Null
 'run value: ' + (Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run').RdpJigglerBuildHost
