@@ -39,6 +39,16 @@
 .PARAMETER EndHour
   Local hour (0-24) the jiggler stops acting; active while StartHour <= time < EndHour. Default 18 (18:00).
 
+.PARAMETER LeaseFile
+  Path of a desk-control lease file (JSON with a local ISO `deadline`). While the file exists and its deadline is in the future,
+  the loop does nothing (no activation, no input); an unreadable or unparseable file counts as active. Default empty = no lease check.
+
+.PARAMETER LowPriority
+  Run this process at BelowNormal priority.
+
+.PARAMETER CheckLease
+  Test hook: print True/False for whether this lease file is active, then exit without running.
+
 .PARAMETER CheckTime
   Test hook: print True/False for whether this time is inside the active window, then exit without running.
 
@@ -59,12 +69,21 @@ param(
   [switch]$NoActivate,
   [int]$StartHour = 7,
   [int]$EndHour = 18,
-  [Nullable[datetime]]$CheckTime
+  [Nullable[datetime]]$CheckTime,
+  [string]$LeaseFile = '',
+  [switch]$LowPriority,
+  [string]$CheckLease = ''
 )
 
 function Test-ActiveHours([datetime]$Now, [int]$Start = 7, [int]$End = 18) {
   $Now.DayOfWeek -notin 'Saturday','Sunday' -and $Now.Hour -ge $Start -and $Now.Hour -lt $End
 }
+# Fail safe: a lease file that exists but cannot be read or has no valid deadline counts as active.
+function Test-LeaseActive([string]$Path) {
+  if (-not $Path -or -not (Test-Path -LiteralPath $Path)) { return $false }
+  try { return ([datetime](Get-Content -LiteralPath $Path -Raw | ConvertFrom-Json).deadline) -gt (Get-Date) } catch { return $true }
+}
+if ($CheckLease) { Test-LeaseActive $CheckLease; exit 0 }
 if ($null -ne $CheckTime) { Test-ActiveHours ([datetime]$CheckTime) $StartHour $EndHour; exit 0 }
 
 $ErrorActionPreference = 'Stop'
@@ -164,9 +183,11 @@ public static class Jig {
 '@
 
 $PID | Set-Content $pidFile
-Write-Log "START pid=$PID idle=${IdleSeconds}s interval=${MinInterval}-${MaxInterval}s dryRun=$DryRun activate=$(-not $NoActivate) clients=$($Processes -join ',')"
+if ($LowPriority) { (Get-Process -Id $PID).PriorityClass = 'BelowNormal' }
+Write-Log "START pid=$PID idle=${IdleSeconds}s interval=${MinInterval}-${MaxInterval}s dryRun=$DryRun lease='$LeaseFile' activate=$(-not $NoActivate) clients=$($Processes -join ',')"
 $nudges = 0
 $wasActive = $null
+$wasLeased = $false
 try {
   while ($true) {
     Start-Sleep -Seconds (Get-Random -Minimum $MinInterval -Maximum ($MaxInterval + 1))
@@ -176,6 +197,9 @@ try {
       $wasActive = $active
     }
     if (-not $active) { continue }
+    $leased = Test-LeaseActive $LeaseFile
+    if ($leased -ne $wasLeased) { Write-Log $(if ($leased) { 'desk lease active: paused' } else { 'desk lease ended: resumed' }); $wasLeased = $leased }
+    if ($leased) { continue }
     $h = [Jig]::GetForegroundWindow()
     if ($h -eq [IntPtr]::Zero) { continue }   # locked / no foreground window
     $fgPid = 0; [void][Jig]::GetWindowThreadProcessId($h, [ref]$fgPid)

@@ -7,6 +7,8 @@ RDP jiggler: a Windows tray tool that keeps a remote-desktop session from idling
   - `rdp-jiggler.ps1` — the jiggle loop (only 07:00-18:00 local (-StartHour/-EndHour); idle 60 s -> bring RDP client forward unless -NoActivate; RDP client foreground -> 2 px move + F15 tap).
   - `rdp-jiggler-tray.ps1` — tray app: status icon, menu, start-with-Windows, state file.
   - `tray.vbs`, `start.vbs`, `stop.vbs` — hidden launchers.
+  - `start-build-host.vbs` — build-host-only launcher (`-LeaseFile G:\desk-control-ci\lease.json -LowPriority`).
+- `scripts/build-host/` — `deploy.ps1` (copy to build-host `G:\rdp-jiggler-ci\` + HKCU Run `RdpJigglerBuildHost`, `-DryRun`) and `lease.test.ps1`.
 - `scripts/owner/` — owner-run steps (`owner-run.ps1` wrapper, example, test), copied from the harness templates.
 - `docs/` — context.md (recovered goal), ARCHITECTURE, DECISIONS, FEATURES, ROADMAP, GOTCHAS, `items/` (Docket).
 
