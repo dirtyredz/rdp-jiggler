@@ -7,8 +7,9 @@
   The instance is identified by G:\rdp-jiggler-ci\rdp-jiggler.pid and verified before any action: the PID must be alive
   AND be a powershell process whose command line runs rdp-jiggler.ps1 (CIM). Nothing else is ever stopped.
     status  PID, session, priority, whether -AllDays is set, last 8 lines of the newest log. Prints STATE=running|stopped.
-    stop    Stops exactly the verified PID, removes a stale pidfile, confirms it is gone, then creates
-            G:\rdp-jiggler-ci\stopped.flag so the 5-min watchdog (start-build-host.ps1) does not relaunch it.
+    stop    Creates G:\rdp-jiggler-ci\stopped.flag FIRST (the 5-min watchdog start-build-host.ps1 then skips), stops exactly the
+            verified PID, re-checks ~10 s and stops any replacement a racing watchdog launched, removes a stale pidfile,
+            and fails if an instance remains.
     start   No-op when already running. Otherwise removes stopped.flag, registers a one-shot scheduled task for maintainer (Interactive logon, so it
             runs in his logged-on desktop session, not session 0 / the ssh session), runs start-build-host.vbs through it
             (optional -AllDays), deletes the task, then confirms PID, session and log. No credentials or security
@@ -76,18 +77,27 @@ function Show-Status {
 switch ($Action) {
   'status' { Show-Status }
   'stop' {
-    $c = Get-Instance
-    if (-not $c) {
-      if (Test-Path -LiteralPath $pidFile) { Remove-Item -LiteralPath $pidFile -Force; 'removed stale pidfile' }
-      Set-Content -LiteralPath $flagFile -Value (Get-Date -Format o)
-      'not running; stopped.flag set'; return
-    }
-    Stop-Process -Id $c.ProcessId -Force
-    for ($i = 0; $i -lt 20 -and (Get-Process -Id $c.ProcessId -ErrorAction SilentlyContinue); $i++) { Start-Sleep -Milliseconds 500 }
-    if (Get-Process -Id $c.ProcessId -ErrorAction SilentlyContinue) { throw "pid $($c.ProcessId) did not exit" }
-    Remove-Item -LiteralPath $pidFile -Force -ErrorAction SilentlyContinue
+    # Flag FIRST so a watchdog that has not yet checked it cannot relaunch; then stop; then sweep for a replacement
+    # launched by a watchdog run that passed its flag check just before the flag existed.
     Set-Content -LiteralPath $flagFile -Value (Get-Date -Format o)
-    "stopped pid $($c.ProcessId)"
+    $stopped = @()
+    $deadline = (Get-Date).AddSeconds(10)
+    $c = Get-Instance
+    while ($true) {
+      if ($c) {
+        Stop-Process -Id $c.ProcessId -Force
+        for ($i = 0; $i -lt 20 -and (Get-Process -Id $c.ProcessId -ErrorAction SilentlyContinue); $i++) { Start-Sleep -Milliseconds 500 }
+        if (Get-Process -Id $c.ProcessId -ErrorAction SilentlyContinue) { throw "pid $($c.ProcessId) did not exit" }
+        $stopped += $c.ProcessId
+      }
+      if ((Get-Date) -ge $deadline) { break }
+      Start-Sleep -Seconds 1
+      $c = Get-Instance
+    }
+    if (Get-Instance) { throw 'a jiggler instance is still running after stop' }
+    if (Test-Path -LiteralPath $pidFile) { Remove-Item -LiteralPath $pidFile -Force; 'removed stale pidfile' }
+    if (-not $stopped) { 'not running; stopped.flag set'; return }
+    'stopped pid ' + $stopped[0] + $(if ($stopped.Count -gt 1) { ' and replacement pid ' + ($stopped[1..($stopped.Count - 1)] -join ', ') } else { '' }) + '; stopped.flag set'
   }
   'start' {
     if (Get-Instance) { 'already running (no-op)'; Show-Status; return }
@@ -119,7 +129,7 @@ if ($DryRun) {
   Write-Log "DRY RUN: scp helper -> build-host:G:/rdp-jiggler-ci/build-host-control-remote.ps1 ; ssh build-host powershell -File it -Action $Action$allText"
   switch ($Action) {
     'status' { Write-Log "DRY RUN: would read $remoteDir\rdp-jiggler.pid, verify the pid is powershell running rdp-jiggler.ps1 (CIM), show session/priority/-AllDays, STOPPED-BY-CONTROL yes/no (stopped.flag) and the last 8 lines of the newest log." }
-    'stop'   { Write-Log "DRY RUN: would stop only the verified pid from $remoteDir\rdp-jiggler.pid, remove a stale pidfile, confirm it exited, then create $remoteDir\stopped.flag so the watchdog does not relaunch. Nothing else is touched." }
+    'stop'   { Write-Log "DRY RUN: would FIRST create $remoteDir\stopped.flag so the watchdog does not relaunch, then stop only the verified pid from $remoteDir\rdp-jiggler.pid, re-check for ~10 s and stop any replacement instance, remove a stale pidfile, and fail if one is still running. Nothing else is touched." }
     'start'  { Write-Log "DRY RUN: would no-op if running; else delete $remoteDir\stopped.flag, register one-shot task RdpJigglerBuildHostOneShot (maintainer, Interactive) running wscript $launchArg, delete it, confirm pid in a non-zero session plus log tail." }
   }
   Complete-OwnerRun 0

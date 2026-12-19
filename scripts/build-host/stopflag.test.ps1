@@ -23,6 +23,9 @@ try {
   Check 'flag present -> skipped' (Invoke-Entry) 'skipped: stopped flag'
   Remove-Item -LiteralPath (Join-Path $tmp 'stopped.flag')
   Check 'flag removed -> would launch' (Invoke-Entry) 'would launch:*'
+  $ctl = Join-Path $PSScriptRoot 'control.ps1'
+  $dry = (& $shell -NoProfile -ExecutionPolicy Bypass -File $ctl stop -DryRun 2>&1 | Out-String)
+  Check 'control stop dry run: flag first + re-check' ($dry -replace '\s+', ' ') '*would FIRST create*stopped.flag*re-check*replacement*'
 } finally {
   Remove-Item -LiteralPath $tmp -Recurse -Force -ErrorAction SilentlyContinue
 }
