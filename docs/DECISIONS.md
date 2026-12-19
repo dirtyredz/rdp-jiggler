@@ -3,3 +3,4 @@
 - 2026-12-05 owner: current behaviour is fine; no changes wanted.
 - 2026-12-07 owner: when idle, bring the RDP client forward (AttachThreadInput + SetForegroundWindow, ALT-tap fallback); default on, `-NoActivate` to disable. Supersedes "no changes wanted".
 - 2026-12-14 owner: jiggler acts only 07:00-18:00 local time (`-StartHour`/`-EndHour`); outside it the loop idles and resumes at 07:00.
+- 2026-12-19 owner: "we should have full control of that service": `-AllDays` switch (weekends too, default off) and `scripts/build-host/control.ps1`; start launches into maintainer's session via a one-shot Interactive scheduled task (no credentials, no security changes), PID-verified stop only.

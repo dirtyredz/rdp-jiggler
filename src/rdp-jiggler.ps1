@@ -46,6 +46,9 @@
 .PARAMETER LowPriority
   Run this process at BelowNormal priority.
 
+.PARAMETER AllDays
+  Also act on Saturday and Sunday (the hours window is unchanged). Default off = Mon-Fri only.
+
 .PARAMETER CheckLease
   Test hook: print True/False for whether this lease file is active, then exit without running.
 
@@ -72,11 +75,12 @@ param(
   [Nullable[datetime]]$CheckTime,
   [string]$LeaseFile = '',
   [switch]$LowPriority,
+  [switch]$AllDays,
   [string]$CheckLease = ''
 )
 
-function Test-ActiveHours([datetime]$Now, [int]$Start = 7, [int]$End = 18) {
-  $Now.DayOfWeek -notin 'Saturday','Sunday' -and $Now.Hour -ge $Start -and $Now.Hour -lt $End
+function Test-ActiveHours([datetime]$Now, [int]$Start = 7, [int]$End = 18, [bool]$Weekends = $false) {
+  ($Weekends -or $Now.DayOfWeek -notin 'Saturday','Sunday') -and $Now.Hour -ge $Start -and $Now.Hour -lt $End
 }
 # Fail safe: a lease file that exists but cannot be read or has no valid deadline counts as active.
 function Test-LeaseActive([string]$Path) {
@@ -84,7 +88,7 @@ function Test-LeaseActive([string]$Path) {
   try { return ([datetime](Get-Content -LiteralPath $Path -Raw | ConvertFrom-Json).deadline) -gt (Get-Date) } catch { return $true }
 }
 if ($CheckLease) { Test-LeaseActive $CheckLease; exit 0 }
-if ($null -ne $CheckTime) { Test-ActiveHours ([datetime]$CheckTime) $StartHour $EndHour; exit 0 }
+if ($null -ne $CheckTime) { Test-ActiveHours ([datetime]$CheckTime) $StartHour $EndHour $AllDays.IsPresent; exit 0 }
 
 $ErrorActionPreference = 'Stop'
 $root = $PSScriptRoot
@@ -184,16 +188,17 @@ public static class Jig {
 
 $PID | Set-Content $pidFile
 if ($LowPriority) { (Get-Process -Id $PID).PriorityClass = 'BelowNormal' }
-Write-Log "START pid=$PID idle=${IdleSeconds}s interval=${MinInterval}-${MaxInterval}s dryRun=$DryRun lease='$LeaseFile' activate=$(-not $NoActivate) clients=$($Processes -join ',')"
+Write-Log "START pid=$PID idle=${IdleSeconds}s interval=${MinInterval}-${MaxInterval}s dryRun=$DryRun allDays=$AllDays lease='$LeaseFile' activate=$(-not $NoActivate) clients=$($Processes -join ',')"
 $nudges = 0
+$dayText = if ($AllDays) { 'every day' } else { 'Mon-Fri' }
 $wasActive = $null
 $wasLeased = $false
 try {
   while ($true) {
     Start-Sleep -Seconds (Get-Random -Minimum $MinInterval -Maximum ($MaxInterval + 1))
-    $active = Test-ActiveHours (Get-Date) $StartHour $EndHour
+    $active = Test-ActiveHours (Get-Date) $StartHour $EndHour $AllDays.IsPresent
     if ($active -ne $wasActive) {
-      Write-Log $(if ($active) { "entering active hours (Mon-Fri ${StartHour}:00-${EndHour}:00)" } else { "outside active hours (Mon-Fri ${StartHour}:00-${EndHour}:00, off weekends): paused" })
+      Write-Log $(if ($active) { "entering active hours ($dayText ${StartHour}:00-${EndHour}:00)" } else { "outside active hours ($dayText ${StartHour}:00-${EndHour}:00$(if (-not $AllDays) { ', off weekends' })): paused" })
       $wasActive = $active
     }
     if (-not $active) { continue }
