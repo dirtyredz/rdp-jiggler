@@ -32,6 +32,6 @@ foreach ($a in 'status', 'stop', 'start') {
   Check "control $a -DryRun" ($(if ($LASTEXITCODE -eq 0 -and $out -match 'DRY RUN') { 'ok' } else { "exit $LASTEXITCODE" })) 'ok'
 }
 $out = (& $shell -NoProfile -ExecutionPolicy Bypass -File $ctl start -AllDays -DryRun 2>&1 | Out-String)
-Check 'control start -AllDays -DryRun' ($(if ($LASTEXITCODE -eq 0 -and $out -match 'start-build-host\.vbs -AllDays') { 'ok' } else { "exit $LASTEXITCODE" })) 'ok'
+Check 'control start -AllDays -DryRun' ($(if ($LASTEXITCODE -eq 0 -and $out -match 'start-build-host\.vbs"\s+-AllDays') { 'ok' } else { "exit $LASTEXITCODE" })) 'ok'
 Write-Host "`nFailures: $failures"
 exit $failures

@@ -7,8 +7,9 @@
   The instance is identified by G:\rdp-jiggler-ci\rdp-jiggler.pid and verified before any action: the PID must be alive
   AND be a powershell process whose command line runs rdp-jiggler.ps1 (CIM). Nothing else is ever stopped.
     status  PID, session, priority, whether -AllDays is set, last 8 lines of the newest log. Prints STATE=running|stopped.
-    stop    Stops exactly the verified PID, removes a stale pidfile, confirms it is gone.
-    start   No-op when already running. Otherwise registers a one-shot scheduled task for maintainer (Interactive logon, so it
+    stop    Stops exactly the verified PID, removes a stale pidfile, confirms it is gone, then creates
+            G:\rdp-jiggler-ci\stopped.flag so the 5-min watchdog (start-build-host.ps1) does not relaunch it.
+    start   No-op when already running. Otherwise removes stopped.flag, registers a one-shot scheduled task for maintainer (Interactive logon, so it
             runs in his logged-on desktop session, not session 0 / the ssh session), runs start-build-host.vbs through it
             (optional -AllDays), deletes the task, then confirms PID, session and log. No credentials or security
             settings are touched. Fails if maintainer has no interactive session or the process lands in session 0.
@@ -39,12 +40,14 @@ Write-Log ("build-host jiggler {0}{1} ({2}). Repo: $script:RepoRoot" -f $Action,
 if ($AllDays -and $Action -ne 'start') { Complete-OwnerRun 1 '-AllDays only applies to start.' }
 
 $remoteDir = 'G:\rdp-jiggler-ci'
+$launchArg = '"' + "$remoteDir\start-build-host.vbs" + '"' + $allText   # one launch spec: dry-run preview and the real task action
 $helper = Join-Path $script:RepoRoot '.tmp\build-host-control-remote.ps1'
 $helperText = @'
 param([string]$Action, [switch]$AllDays)
 $ErrorActionPreference = 'Stop'
 $dir = 'G:\rdp-jiggler-ci'
 $pidFile = Join-Path $dir 'rdp-jiggler.pid'
+$flagFile = Join-Path $dir 'stopped.flag'
 
 # The verified instance: pid from the pidfile, alive, powershell, command line runs rdp-jiggler.ps1. Else $null.
 function Get-Instance {
@@ -57,6 +60,7 @@ function Get-Instance {
 }
 function Show-Status {
   $c = Get-Instance
+  'STOPPED-BY-CONTROL=' + $(if (Test-Path -LiteralPath $flagFile) { 'yes' } else { 'no' })
   if (-not $c) {
     'STATE=stopped'
     if (Test-Path -LiteralPath $pidFile) { 'pidfile present but stale (' + (Get-Content -LiteralPath $pidFile -Raw).Trim() + ')' } else { 'no pidfile' }
@@ -75,21 +79,24 @@ switch ($Action) {
     $c = Get-Instance
     if (-not $c) {
       if (Test-Path -LiteralPath $pidFile) { Remove-Item -LiteralPath $pidFile -Force; 'removed stale pidfile' }
-      'not running'; return
+      Set-Content -LiteralPath $flagFile -Value (Get-Date -Format o)
+      'not running; stopped.flag set'; return
     }
     Stop-Process -Id $c.ProcessId -Force
     for ($i = 0; $i -lt 20 -and (Get-Process -Id $c.ProcessId -ErrorAction SilentlyContinue); $i++) { Start-Sleep -Milliseconds 500 }
     if (Get-Process -Id $c.ProcessId -ErrorAction SilentlyContinue) { throw "pid $($c.ProcessId) did not exit" }
     Remove-Item -LiteralPath $pidFile -Force -ErrorAction SilentlyContinue
+    Set-Content -LiteralPath $flagFile -Value (Get-Date -Format o)
     "stopped pid $($c.ProcessId)"
   }
   'start' {
     if (Get-Instance) { 'already running (no-op)'; Show-Status; return }
+    Remove-Item -LiteralPath $flagFile -Force -ErrorAction SilentlyContinue
     if (Test-Path -LiteralPath $pidFile) { Remove-Item -LiteralPath $pidFile -Force; 'removed stale pidfile' }
     $user = (whoami).Trim()
     $sess = (query user 2>$null | Select-String -SimpleMatch (($user -split '\\')[-1]) | Select-Object -First 1)
     if (-not $sess -or "$sess" -notmatch '\sActive\s') { throw "no Active interactive session for $user (query user); the jiggler needs the desktop" }
-    $arg = '"' + (Join-Path $dir 'start-build-host.vbs') + '"' + $(if ($AllDays) { ' -AllDays' } else { '' })
+    $arg = '__LAUNCH_ARG__'
     $name = 'RdpJigglerBuildHostOneShot'
     $t = New-ScheduledTaskAction -Execute "$env:SystemRoot\System32\wscript.exe" -Argument $arg
     $p = New-ScheduledTaskPrincipal -UserId $user -LogonType Interactive
@@ -111,9 +118,9 @@ switch ($Action) {
 if ($DryRun) {
   Write-Log "DRY RUN: scp helper -> build-host:G:/rdp-jiggler-ci/build-host-control-remote.ps1 ; ssh build-host powershell -File it -Action $Action$allText"
   switch ($Action) {
-    'status' { Write-Log "DRY RUN: would read $remoteDir\rdp-jiggler.pid, verify the pid is powershell running rdp-jiggler.ps1 (CIM), show session/priority/-AllDays and the last 8 lines of the newest log." }
-    'stop'   { Write-Log "DRY RUN: would stop only the verified pid from $remoteDir\rdp-jiggler.pid, remove a stale pidfile, confirm it exited. Nothing else is touched." }
-    'start'  { Write-Log "DRY RUN: would no-op if running; else register one-shot task RdpJigglerBuildHostOneShot (maintainer, Interactive) running wscript $remoteDir\start-build-host.vbs$allText, delete it, confirm pid in a non-zero session plus log tail." }
+    'status' { Write-Log "DRY RUN: would read $remoteDir\rdp-jiggler.pid, verify the pid is powershell running rdp-jiggler.ps1 (CIM), show session/priority/-AllDays, STOPPED-BY-CONTROL yes/no (stopped.flag) and the last 8 lines of the newest log." }
+    'stop'   { Write-Log "DRY RUN: would stop only the verified pid from $remoteDir\rdp-jiggler.pid, remove a stale pidfile, confirm it exited, then create $remoteDir\stopped.flag so the watchdog does not relaunch. Nothing else is touched." }
+    'start'  { Write-Log "DRY RUN: would no-op if running; else delete $remoteDir\stopped.flag, register one-shot task RdpJigglerBuildHostOneShot (maintainer, Interactive) running wscript $launchArg, delete it, confirm pid in a non-zero session plus log tail." }
   }
   Complete-OwnerRun 0
 }
@@ -121,7 +128,7 @@ if ($DryRun) {
 $scp = Find-Tool 'scp'; $ssh = Find-Tool 'ssh'
 if (-not $scp -or -not $ssh) { Complete-OwnerRun 1 'scp/ssh not found on PATH.' }
 New-Item -ItemType Directory -Force (Split-Path $helper) | Out-Null
-Set-Content -LiteralPath $helper -Value $helperText -Encoding UTF8
+Set-Content -LiteralPath $helper -Value $helperText.Replace('__LAUNCH_ARG__', $launchArg) -Encoding UTF8
 $code = Invoke-Native $scp @($helper, "build-host:$($remoteDir.Replace('\','/'))/")
 if ($code -ne 0) { Complete-OwnerRun 2 "scp helper failed (exit $code)." }
 $code = Invoke-Native $ssh @('build-host', "powershell -NoProfile -ExecutionPolicy Bypass -File $remoteDir\build-host-control-remote.ps1 -Action $Action$allText")
