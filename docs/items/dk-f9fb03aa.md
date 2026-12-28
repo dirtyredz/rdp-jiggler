@@ -16,3 +16,12 @@ relates: []
 
 
 Owner 2026-12-28: "RDP jiggler on build-host why does it not have a tray icon like local PC has?" Show the tray icon in the owner build-host session 3; Off/Exit respect stopped.flag; lease pause and every day kept. Switch build-host over after 6 PM CT 2026-12-28.
+
+## Owner asks (summarized)
+| Words | Slice | Check |
+|---|---|---|
+| "RDP jiggler on build-host why does it not have a tray icon like local PC has?" | managed mode in src/rdp-jiggler-tray.ps1; start-build-host.vbs launches it; deploy.ps1 copies it | build-host control.ps1 status TRAY=running session=3; icon visible: owner confirmation pending |
+| (Skippy) Off/Exit respect the stop flag; lease pause and every day kept | tray Stop/On paths, -LeaseFile/-LowPriority/-AllDays passthrough | tray.test.ps1 |
+
+## Baseline (observed 2026-12-28, build-host)
+Before: tray script not deployed, no tray process, no icon. After (11:03 CT): tray pid 18972 and jiggler pid 6832 in session 3. Durable stop (validator, 11:04-11:13 CT): stopped.flag absent and running before; after stop, stopped across watchdog ticks 11:06 and 11:11; restarted.
