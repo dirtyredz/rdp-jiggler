@@ -10,7 +10,7 @@
     stop    Creates G:\rdp-jiggler-ci\stopped.flag FIRST (the 5-min watchdog start-build-host.ps1 then skips), stops exactly the
             verified PID, re-checks ~10 s and stops any replacement a racing watchdog launched, removes a stale pidfile,
             and fails if an instance remains.
-    start   No-op when already running. Otherwise removes stopped.flag, registers a one-shot scheduled task for maintainer (Interactive logon, so it
+    start   Removes stopped.flag, then no-op when already running. Otherwise registers a one-shot scheduled task for maintainer (Interactive logon, so it
             runs in his logged-on desktop session, not session 0 / the ssh session), runs start-build-host.vbs through it
             (which always passes -AllDays and also opens the tray), deletes the task, then confirms PID, session and log. No credentials or security
             settings are touched. Fails if maintainer has no interactive session or the process lands in session 0.
@@ -102,8 +102,9 @@ switch ($Action) {
     'stopped pid ' + $stopped[0] + $(if ($stopped.Count -gt 1) { ' and replacement pid ' + ($stopped[1..($stopped.Count - 1)] -join ', ') } else { '' }) + '; stopped.flag set'
   }
   'start' {
-    if (Get-Instance) { 'already running (no-op)'; Show-Status; return }
+    # Flag goes even when an instance is live: a late flagged copy would otherwise exit and the watchdog keep skipping.
     Remove-Item -LiteralPath $flagFile -Force -ErrorAction SilentlyContinue
+    if (Get-Instance) { 'already running (no-op)'; Show-Status; return }
     if (Test-Path -LiteralPath $pidFile) { Remove-Item -LiteralPath $pidFile -Force; 'removed stale pidfile' }
     $user = (whoami).Trim()
     $sess = (query user 2>$null | Select-String -SimpleMatch (($user -split '\\')[-1]) | Select-Object -First 1)
@@ -132,7 +133,7 @@ if ($DryRun) {
   switch ($Action) {
     'status' { Write-Log "DRY RUN: would read $remoteDir\rdp-jiggler.pid, verify the pid is powershell running rdp-jiggler.ps1 (CIM), show session/priority/-AllDays, STOPPED-BY-CONTROL yes/no (stopped.flag) and the last 8 lines of the newest log." }
     'stop'   { Write-Log "DRY RUN: would FIRST create $remoteDir\stopped.flag so the watchdog does not relaunch, then stop only the verified pid from $remoteDir\rdp-jiggler.pid, re-check for ~10 s and stop any replacement instance, remove a stale pidfile, and fail if one is still running. Nothing else is touched." }
-    'start'  { Write-Log "DRY RUN: would no-op if running; else delete $remoteDir\stopped.flag, register one-shot task RdpJigglerBuildHostOneShot (maintainer, Interactive) running wscript $launchArg, delete it, confirm pid in a non-zero session plus log tail." }
+    'start'  { Write-Log "DRY RUN: would delete $remoteDir\stopped.flag, no-op if running; else register one-shot task RdpJigglerBuildHostOneShot (maintainer, Interactive) running wscript $launchArg, delete it, confirm pid in a non-zero session plus log tail." }
   }
   Complete-OwnerRun 0
 }

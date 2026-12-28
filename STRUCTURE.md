@@ -9,7 +9,7 @@ RDP jiggler: a Windows tray tool that keeps a remote-desktop session from idling
   - `tray.vbs`, `start.vbs`, `stop.vbs` — hidden launchers.
   - `start-build-host.vbs` — build-host-only launcher (`-LeaseFile G:\desk-control-ci\lease.json -LowPriority -AllDays`: build-host runs every day, 07:00-18:00): starts the jiggler unless `stopped.flag` exists, and always the managed tray.
   - `start-build-host.ps1` — build-host watchdog entry point (5-min Command Deck schedule): launches `start-build-host.vbs` hidden unless `stopped.flag` exists.
-- `scripts/build-host/` — `deploy.ps1` (copy to build-host `G:\rdp-jiggler-ci\` + HKCU Run `RdpJigglerBuildHost`, `-DryRun`), `control.ps1 start|stop|status [-AllDays]` (PID-verified control of the build-host instance, `-DryRun`), `lease.test.ps1`, `allDays.test.ps1`, `stopflag.test.ps1`, `tray.test.ps1`.
+- `scripts/build-host/` — `deploy.ps1` (copy to build-host `G:\rdp-jiggler-ci\` + HKCU Run `RdpJigglerBuildHost`, `-DryRun`), `control.ps1 start|stop|status [-AllDays]` (PID-verified control of the build-host instance, `-DryRun`), `lease.test.ps1`, `allDays.test.ps1`, `stopflag.test.ps1`, `tray.test.ps1`, `startflag.test.ps1`.
 - `scripts/owner/` — owner-run steps (`owner-run.ps1` wrapper, example, test), copied from the harness templates.
 - `docs/` — context.md (recovered goal), ARCHITECTURE, DECISIONS, FEATURES, ROADMAP, GOTCHAS, `items/` (Docket).
 
