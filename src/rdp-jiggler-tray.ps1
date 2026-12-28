@@ -2,8 +2,21 @@
 .SYNOPSIS  System-tray front end for rdp-jiggler.ps1 (ON/OFF, start with Windows). Launch via tray.vbs (hidden).
 .NOTES     Left-click toggles. State saved in tray-state.json (default ON, matching the old startup behaviour).
            Exit stops the jiggler but keeps the saved state. Exit codes: 0 normal, 1 error.
+           -Managed (build-host, launched by start-build-host.vbs): never starts the jiggler by itself; Off and Exit write
+           stopped.flag (the watchdog then stays out), On removes it; no "Start with Windows" item.
+           -LeaseFile, -LowPriority and -AllDays are passed on to the jiggler the tray starts.
 #>
+param(
+  [switch]$Managed,
+  [string]$LeaseFile = '',
+  [switch]$LowPriority,
+  [switch]$AllDays
+)
 $ErrorActionPreference = 'Stop'
+# Before the slow Add-Type: the build-host watchdog launches a tray every 5 minutes and the extra copies should leave at once.
+$created = $false
+$mutex = New-Object System.Threading.Mutex($true, 'Local\RdpJigglerTray', [ref]$created)
+if (-not $created) { exit 0 }
 Add-Type -AssemblyName System.Windows.Forms, System.Drawing
 Add-Type -ReferencedAssemblies System.Windows.Forms, System.Drawing -TypeDefinition @"
 using System; using System.Drawing; using System.Drawing.Drawing2D; using System.Runtime.InteropServices; using System.Windows.Forms;
@@ -50,12 +63,9 @@ public class DarkRenderer : ToolStripProfessionalRenderer {
 $root = $PSScriptRoot
 $pidFile = Join-Path $root 'rdp-jiggler.pid'
 $stateFile = Join-Path $root 'tray-state.json'
+$flagFile = Join-Path $root 'stopped.flag'
 $lnk = Join-Path ([Environment]::GetFolderPath('Startup')) 'RDP Jiggler.lnk'
 $launcher = Join-Path $root 'tray.vbs'
-
-$created = $false
-$mutex = New-Object System.Threading.Mutex($true, 'Local\RdpJigglerTray', [ref]$created)
-if (-not $created) { exit 0 }
 
 function Get-JigProc {
   if (-not (Test-Path $pidFile)) { return $null }
@@ -64,10 +74,16 @@ function Get-JigProc {
   $null
 }
 function Start-Jig {
+  if ($Managed) { Remove-Item $flagFile -ErrorAction SilentlyContinue }
   if (Get-JigProc) { return }
-  Start-Process powershell.exe -WindowStyle Hidden -ArgumentList '-NoProfile','-ExecutionPolicy','Bypass','-WindowStyle','Hidden','-File',"`"$root\rdp-jiggler.ps1`""
+  $a = '-NoProfile','-ExecutionPolicy','Bypass','-WindowStyle','Hidden','-File',"`"$root\rdp-jiggler.ps1`""
+  if ($LeaseFile) { $a += '-LeaseFile', "`"$LeaseFile`"" }
+  if ($LowPriority) { $a += '-LowPriority' }
+  if ($AllDays) { $a += '-AllDays' }
+  Start-Process powershell.exe -WindowStyle Hidden -ArgumentList $a
 }
 function Stop-Jig {
+  if ($Managed) { Set-Content $flagFile (Get-Date -Format o) }   # first, so the watchdog cannot relaunch
   $p = Get-JigProc
   if ($p) { Stop-Process -Id $p.Id -ErrorAction SilentlyContinue }
   Remove-Item $pidFile -ErrorAction SilentlyContinue
@@ -112,7 +128,8 @@ $miHead.Padding = New-Object System.Windows.Forms.Padding(2, 7, 2, 7)
 $miToggle = $menu.Items.Add('Turn off')
 [void]$menu.Items.Add('-')
 $miStart = $menu.Items.Add('Start with Windows')
-[void]$menu.Items.Add('-')
+$sepStart = $menu.Items.Add('-')
+if ($Managed) { $miStart.Visible = $false; $sepStart.Visible = $false }   # HKCU Run owns startup there
 $miExit = $menu.Items.Add('Exit')
 foreach ($i in @($miToggle, $miStart, $miExit)) { $i.Padding = New-Object System.Windows.Forms.Padding(2, 7, 2, 7) }$ni.ContextMenuStrip = $menu; $menu.add_Opening({ Refresh-Ui }); $menu.add_Opened({ [Dwm]::Round($menu.Handle) })
 
@@ -142,9 +159,13 @@ $miExit.add_Click({ Stop-Jig; $ni.Visible = $false; [System.Windows.Forms.Applic
 $timer = New-Object System.Windows.Forms.Timer; $timer.Interval = 3000
 $timer.add_Tick({ Refresh-Ui }); $timer.Start()
 
-$want = $true
-if (Test-Path $stateFile) { try { $want = [bool](Get-Content $stateFile -Raw | ConvertFrom-Json).on } catch {} }
-if ($want) { Start-Jig; Start-Sleep -Milliseconds 1500 }
+function Restore-State {
+  if ($Managed) { return }   # start-build-host.vbs decides whether the jiggler runs
+  $want = $true
+  if (Test-Path $stateFile) { try { $want = [bool](Get-Content $stateFile -Raw | ConvertFrom-Json).on } catch {} }
+  if ($want) { Start-Jig; Start-Sleep -Milliseconds 1500 }
+}
+Restore-State
 $ni.Visible = $true; Refresh-Ui
 [System.Windows.Forms.Application]::Run()
 $mutex.ReleaseMutex()

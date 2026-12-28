@@ -6,13 +6,13 @@
   Works from any directory. scp's a small helper to host 'build-host' and runs it over ssh; logs under <repo>\.tmp\owner-runs\.
   The instance is identified by G:\rdp-jiggler-ci\rdp-jiggler.pid and verified before any action: the PID must be alive
   AND be a powershell process whose command line runs rdp-jiggler.ps1 (CIM). Nothing else is ever stopped.
-    status  PID, session, priority, whether -AllDays is set, last 8 lines of the newest log. Prints STATE=running|stopped.
+    status  Tray running (PID, session), jiggler PID, session, priority, whether -AllDays is set, last 8 lines of the newest log. Prints STATE=running|stopped.
     stop    Creates G:\rdp-jiggler-ci\stopped.flag FIRST (the 5-min watchdog start-build-host.ps1 then skips), stops exactly the
             verified PID, re-checks ~10 s and stops any replacement a racing watchdog launched, removes a stale pidfile,
             and fails if an instance remains.
     start   No-op when already running. Otherwise removes stopped.flag, registers a one-shot scheduled task for maintainer (Interactive logon, so it
             runs in his logged-on desktop session, not session 0 / the ssh session), runs start-build-host.vbs through it
-            (which always passes -AllDays), deletes the task, then confirms PID, session and log. No credentials or security
+            (which always passes -AllDays and also opens the tray), deletes the task, then confirms PID, session and log. No credentials or security
             settings are touched. Fails if maintainer has no interactive session or the process lands in session 0.
   Touches only G:\rdp-jiggler-ci\ and its own one-shot task on build-host. Run scripts\build-host\deploy.ps1 first if files changed.
   Exit codes: 0 done (or dry run), 1 prerequisite missing, 2 step failed.
@@ -60,6 +60,8 @@ function Get-Instance {
   return $null
 }
 function Show-Status {
+  $tray = @(Get-CimInstance Win32_Process -Filter "Name LIKE 'powershell%'" | Where-Object { $_.CommandLine -match 'rdp-jiggler-ci\\rdp-jiggler-tray\.ps1' })
+  if ($tray) { $tray | ForEach-Object { "TRAY=running pid=$($_.ProcessId) session=$($_.SessionId)" } } else { 'TRAY=not running' }
   $c = Get-Instance
   'STOPPED-BY-CONTROL=' + $(if (Test-Path -LiteralPath $flagFile) { 'yes' } else { 'no' })
   if (-not $c) {

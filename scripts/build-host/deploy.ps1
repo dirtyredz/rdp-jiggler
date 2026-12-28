@@ -3,7 +3,7 @@
   Deploys the jiggler to build-host (G:\rdp-jiggler-ci\) and registers maintainer's HKCU Run entry. Does not start it.
 
 .DESCRIPTION
-  Copies src\rdp-jiggler.ps1 and src\start-build-host.vbs with scp to host 'build-host', then runs a scp'd helper .ps1 over ssh that
+  Copies the jiggler, tray and build-host launchers from src\ with scp to host 'build-host', then runs a scp'd helper .ps1 over ssh that
   creates the folder (already-copied files verified) and sets HKCU Run 'RdpJigglerBuildHost'. Works from any directory; logs
   under <repo>\.tmp\owner-runs\. Starting the process happens later in maintainer's interactive session. Touches nothing
   else on build-host. Exit codes: 0 done (or dry run), 1 prerequisite missing, 2 step failed.
@@ -20,7 +20,7 @@ Initialize-OwnerRun 'build-host-deploy'
 Write-Log ("build-host jiggler deploy ({0}). Repo: $script:RepoRoot" -f $(if ($DryRun) { 'dry run' } else { 'execute' }))
 
 $remoteDir = 'G:\rdp-jiggler-ci'
-$files = @('src\rdp-jiggler.ps1', 'src\start-build-host.vbs', 'src\start-build-host.ps1') | ForEach-Object { Join-Path $script:RepoRoot $_ }
+$files = @('src\rdp-jiggler.ps1', 'src\rdp-jiggler-tray.ps1', 'src\start-build-host.vbs', 'src\start-build-host.ps1') | ForEach-Object { Join-Path $script:RepoRoot $_ }
 foreach ($f in $files) { if (-not (Test-Path -LiteralPath $f)) { Complete-OwnerRun 1 "missing $f" } }
 $scp = Find-Tool 'scp'; $ssh = Find-Tool 'ssh'
 if (-not $scp -or -not $ssh) { Complete-OwnerRun 1 'scp/ssh not found on PATH.' }
@@ -29,7 +29,7 @@ $helper = Join-Path $script:RepoRoot '.tmp\build-host-deploy-remote.ps1'
 $helperText = @'
 $ErrorActionPreference = 'Stop'
 $dir = 'G:\rdp-jiggler-ci'
-foreach ($n in 'rdp-jiggler.ps1', 'start-build-host.vbs', 'start-build-host.ps1') { if (-not (Test-Path (Join-Path $dir $n))) { throw "missing $n" } }
+foreach ($n in 'rdp-jiggler.ps1', 'rdp-jiggler-tray.ps1', 'start-build-host.vbs', 'start-build-host.ps1') { if (-not (Test-Path (Join-Path $dir $n))) { throw "missing $n" } }
 $cmd = 'wscript.exe "G:\rdp-jiggler-ci\start-build-host.vbs"'
 New-ItemProperty -Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run' -Name 'RdpJigglerBuildHost' -Value $cmd -PropertyType String -Force | Out-Null
 'run value: ' + (Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run').RdpJigglerBuildHost
