@@ -2,7 +2,7 @@
 id: dk-f9fb03aa
 type: feature
 created: 2026-12-28
-status: todo
+status: verify
 since: 2026-12-28
 area:
 priority: P1
