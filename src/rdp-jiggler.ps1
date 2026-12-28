@@ -13,6 +13,7 @@
   minimized; never moving or resizing it), then nudges. Use -NoActivate to disable that.
   It acts only during the active window (local time, Mon-Fri, default 07:00 to 18:00); outside it the loop keeps
   running but does nothing, and resumes by itself when the window opens.
+  It exits without sending input once a stopped.flag file (written by the build-host Off/stop paths) is beside the script.
 
 .PARAMETER IdleSeconds
   Only nudge after this many seconds without real input. Default 60.
@@ -196,6 +197,8 @@ $wasLeased = $false
 try {
   while ($true) {
     Start-Sleep -Seconds (Get-Random -Minimum $MinInterval -Maximum ($MaxInterval + 1))
+    # A copy the watchdog was starting while Off/Exit/stop ran publishes its pid too late to be killed: it leaves here.
+    if (Test-Path -LiteralPath (Join-Path $root 'stopped.flag')) { Write-Log 'stopped.flag present: exiting'; break }
     $active = Test-ActiveHours (Get-Date) $StartHour $EndHour $AllDays.IsPresent
     if ($active -ne $wasActive) {
       Write-Log $(if ($active) { "entering active hours ($dayText ${StartHour}:00-${EndHour}:00)" } else { "outside active hours ($dayText ${StartHour}:00-${EndHour}:00$(if (-not $AllDays) { ', off weekends' })): paused" })

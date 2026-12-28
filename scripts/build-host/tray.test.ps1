@@ -45,6 +45,20 @@ try {
   Check 'unmanaged: flag left alone' "$(Test-Path $flagFile)" 'True'
   Remove-Item function:Start-Process
 
+  # Race: managed Off finds no pid, then a jiggler the watchdog was already starting publishes one. It must not survive.
+  # The real jiggler runs from the temp copy with -DryRun, so it never sends input or touches a window.
+  $Managed = $true
+  Remove-Item $pidFile, $flagFile -ErrorAction SilentlyContinue
+  Copy-Item (Join-Path $src 'rdp-jiggler.ps1') $tmp
+  Stop-Jig
+  $late = Start-Process (Get-Process -Id $PID).Path -WindowStyle Hidden -PassThru -ArgumentList '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', "`"$tmp\rdp-jiggler.ps1`"", '-DryRun', '-MinInterval', '1', '-MaxInterval', '1'
+  try {
+    Check 'late jiggler exits while stopped.flag is set' "$($late.WaitForExit(15000))" 'True'
+    Check 'late jiggler leaves no pidfile' "$(Test-Path $pidFile)" 'False'
+  } finally {
+    if (-not $late.HasExited) { $late.Kill(); $late.WaitForExit() }
+  }
+
   # start-build-host.vbs: copy beside stubs that record their arguments.
   Copy-Item (Join-Path $src 'start-build-host.vbs') $tmp
   $stub = 'param($LeaseFile, [switch]$LowPriority, [switch]$AllDays, [switch]$Managed) "managed=$Managed lease=$LeaseFile low=$LowPriority all=$AllDays" | Set-Content "$PSScriptRoot\{0}"'
