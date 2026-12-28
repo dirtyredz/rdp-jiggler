@@ -2,7 +2,7 @@
 id: dk-f9fb03aa
 type: feature
 created: 2026-12-28
-status: verify
+status: done
 since: 2026-12-28
 area:
 priority: P1
@@ -28,3 +28,9 @@ Before: tray script not deployed, no tray process, no icon. After (11:03 CT): tr
 
 ## Live check of the late-launch guard (2026-12-28 11:22 CT, build-host, deployed 7d1483e)
 After control.ps1 stop (flag set, the same flag tray Off/Exit writes), a late jiggler (pid 21744, build-host args, launched over ssh) logged "stopped.flag present: exiting" after 42 s, exit 0, no nudge or activation lines, no pidfile left. control.ps1 start then ran pid 2928 in session 3 with tray pid 18972. The tray menu itself was not clicked, and the start-while-late-copy case is covered by startflag.test.ps1 only.
+
+## Notes
+
+### 2026-12-28T17:30:25.988Z · open · owner
+
+2026-12-28 11:30 CT: owner confirmed in Needs You: 'Yes, I see it (On)' - tray icon visible on build-host session 3.
