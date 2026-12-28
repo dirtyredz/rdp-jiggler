@@ -12,7 +12,7 @@
             and fails if an instance remains.
     start   No-op when already running. Otherwise removes stopped.flag, registers a one-shot scheduled task for maintainer (Interactive logon, so it
             runs in his logged-on desktop session, not session 0 / the ssh session), runs start-build-host.vbs through it
-            (optional -AllDays), deletes the task, then confirms PID, session and log. No credentials or security
+            (which always passes -AllDays), deletes the task, then confirms PID, session and log. No credentials or security
             settings are touched. Fails if maintainer has no interactive session or the process lands in session 0.
   Touches only G:\rdp-jiggler-ci\ and its own one-shot task on build-host. Run scripts\build-host\deploy.ps1 first if files changed.
   Exit codes: 0 done (or dry run), 1 prerequisite missing, 2 step failed.
@@ -21,7 +21,7 @@
   status | stop | start.
 
 .PARAMETER AllDays
-  start only: launch the jiggler with -AllDays (also acts on weekends). Default off.
+  start only: accepted for compatibility; start-build-host.vbs always launches with -AllDays (weekends too).
 
 .PARAMETER DryRun
   Change nothing; print and log what would happen.

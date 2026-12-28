@@ -33,5 +33,19 @@ foreach ($a in 'status', 'stop', 'start') {
 }
 $out = (& $shell -NoProfile -ExecutionPolicy Bypass -File $ctl start -AllDays -DryRun 2>&1 | Out-String)
 Check 'control start -AllDays -DryRun' ($(if ($LASTEXITCODE -eq 0 -and $out -match 'start-build-host\.vbs"\s+-AllDays') { 'ok' } else { "exit $LASTEXITCODE" })) 'ok'
+# start-build-host.vbs (every build-host launch path) must pass -AllDays on its own: run a copy beside a stub jiggler.
+$tmp = Join-Path $env:TEMP "allDays-vbs-$PID"
+New-Item -ItemType Directory -Force $tmp | Out-Null
+try {
+  Copy-Item (Join-Path $PSScriptRoot '..\..\src\start-build-host.vbs') $tmp
+  Set-Content (Join-Path $tmp 'rdp-jiggler.ps1') 'param($LeaseFile, [switch]$LowPriority, [switch]$AllDays) "$AllDays" | Set-Content "$PSScriptRoot\got.txt"'
+  $got = Join-Path $tmp 'got.txt'
+  foreach ($arg in @(@(), @('-AllDays'))) {
+    Remove-Item $got -ErrorAction SilentlyContinue
+    & "$env:SystemRoot\System32\cscript.exe" //B //Nologo (Join-Path $tmp 'start-build-host.vbs') @arg
+    for ($i = 0; $i -lt 100 -and -not ((Test-Path $got) -and (Get-Content $got)); $i++) { Start-Sleep -Milliseconds 200 }
+    Check "start-build-host.vbs '$arg' -> AllDays" ([string](Get-Content $got -ErrorAction SilentlyContinue)) 'True'
+  }
+} finally { Remove-Item $tmp -Recurse -Force -ErrorAction SilentlyContinue }
 Write-Host "`nFailures: $failures"
 exit $failures

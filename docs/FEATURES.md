@@ -3,4 +3,4 @@
 - Idle (60 s) with a non-RDP window in front: brings the RDP client window forward (restore only if minimized, no move/resize), then nudges. `-NoActivate` disables.
 - Tray icon: ON/OFF state, tooltip, uptime, left-click toggle, start with Windows, state remembered.
 - Active hours: acts only 07:00-18:00 local (`-StartHour 7 -EndHour 18`); outside, the loop keeps running idle and resumes at 07:00. Each transition is logged once.
-- `-AllDays`: also acts Sat/Sun (hours window unchanged); default off. build-host control: `scripts/build-host/control.ps1 start|stop|status [-AllDays] [-DryRun]`.
+- `-AllDays`: also acts Sat/Sun (hours window unchanged); default off, except the build-host launcher always passes it. build-host control: `scripts/build-host/control.ps1 start|stop|status [-AllDays] [-DryRun]`.
